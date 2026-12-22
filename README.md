@@ -8,13 +8,14 @@ This repo is an experiment: can a PumpkinMC plugin be written in Java and compil
 
 It also exists because I dislike the trend of "rustifying" plugins. By that I mean treating Rust as the assumed language for plugins: documenting and supporting only Rust, providing only Rust tooling/macros, or expecting existing Java/other-language code to be rewritten in Rust just because the server itself is written in Rust. Lately projects also get "rustified" with AI assistance purely for high performance and low memory usage; the drawback is that we alienate ourselves from a language we don't truly understand yet and end up unable to change our own code without leaning on AI. In the end, a plugin is just a WASM component running inside an engine, and the component model is language-agnostic. Plugin authors should not be forced into Rust just to target Pumpkin; Java (and existing code like Topper core) should remain usable.
 
-This is a proof of concept, not a maintained leaderboard plugin. It also records the rough edges I hit: TeaVM lacks `java.time`, reflection and some concurrency primitives; its `java.io` is in-memory only; and Pumpkin has no WIT interfaces for files or file formats yet — hence the custom WASI WIT/bindings/componentize steps in the build. I'll revisit this once PumpkinMC is stable and exposes proper WIT interfaces for files and file formats to build data and config files, at which point those workarounds should disappear.
+This is a proof of concept, not a maintained leaderboard plugin, and it records the rough edges I hit. TeaVM lacks `java.time`, has limited reflection and an in-memory-only `java.io`; its `wasm-gc` regex path traps (Topper's `SnapshotDisplayLine` was changed to avoid regex), and some concurrency primitives had to be replaced with single-threaded equivalents in Topper core. `wit-bindgen-java` also does not drop borrowed export resources, so the plugin releases the borrowed event handle manually. Pumpkin has no WIT interfaces for files or file formats yet — hence the custom WASI WIT/bindings/componentize steps in the build and a properties-style config only (no JSON/TOML), with value providers limited to vanilla custom statistics and offline names falling back to UUIDs. I'll revisit this once PumpkinMC is stable and exposes proper WIT interfaces for files and file formats to build data and config files, at which point those workarounds should disappear.
 
 ## Layout
 
 - `src/main/java/me/hsgamer/topper/pumpkin/TopperPlugin.java` — plugin entrypoint: Topper template wiring, `/topper` command, player join event, task scheduling, pumpkin-statistic value providers.
 - `src/main/java/me/hsgamer/topper/pumpkin/config/PumpkinConfig.java` — `config.properties` loading, holders and task settings.
 - `src/main/java/me/hsgamer/topper/pumpkin/storage/PumpkinFlatDataStorage.java` — flat `DataStorage` backed by the host's WASI `data` preopen.
+- `src/main/java/me/hsgamer/topper/pumpkin/template/PumpkinTopDisplayLine.java` — `SnapshotDisplayLine` implementation for the configurable display-line template.
 - `src/main/java/me/hsgamer/topper/pumpkin/wasi/HostFiles.java` — WASI file read/write.
 - `src/main/java/me/hsgamer/topper/pumpkin/util/FlatProperties.java` — UTF-8 `key=value` codec.
 
@@ -22,7 +23,7 @@ No WIT files are checked in. `build.gradle.kts` extracts the SDK WIT snapshot fr
 
 ## Build
 
-Prerequisites: JDK 17+, Gradle, and network access for Maven Central/GitHub (Topper `4.24.0` is resolved from Maven Central):
+Prerequisites: JDK 17+, Gradle, and network access for Maven Central/GitHub (Topper `4.24.1` is resolved from Maven Central; once published):
 
 ```sh
 gradle build
@@ -56,6 +57,8 @@ holder.deaths.reverse=false
 
 - `statistic`: any Pumpkin custom statistic (e.g. `deaths`, `mob_kills`, `player_kills`, `play_time`, `walk_one_cm`).
 - Other holder options supported by `NumberTopHolder.MapSettings`: `default-value`, `default-value-display`, `null-name`, `null-uuid`, `null-value`, `show-errors`, `reset-on-error`, `reverse`.
+- `line`: display line template with `{index}`, `{key}`, `{name}`, `{value}` and `{value_<formatQuery>}`. Supports `&` legacy color codes. Default: `&7[&b{index}&7] &b{name} &7- &b{value}`.
+- Messages use the `&7[&bTopper&7] &r` prefix and `&` color codes (`&a` success, `&c` errors), matching the Topper style.
 
 ## Commands
 

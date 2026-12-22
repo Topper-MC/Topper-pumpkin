@@ -14,7 +14,7 @@ import me.hsgamer.topper.agent.core.AgentHolder;
 import me.hsgamer.topper.agent.update.UpdateAgent;
 import me.hsgamer.topper.pumpkin.config.PumpkinConfig;
 import me.hsgamer.topper.pumpkin.storage.PumpkinFlatDataStorage;
-import me.hsgamer.topper.query.simple.SimpleQueryDisplay;
+import me.hsgamer.topper.pumpkin.template.PumpkinTopDisplayLine;
 import me.hsgamer.topper.storage.core.DataStorage;
 import me.hsgamer.topper.storage.flat.converter.NumberFlatValueConverter;
 import me.hsgamer.topper.storage.flat.converter.UUIDFlatValueConverter;
@@ -40,6 +40,9 @@ import wit.worlds.Plugin;
 public class TopperPlugin extends PumpkinPlugin {
     private static final String PERMISSION_COMMAND = "topper:command.topper";
     private static final int JOIN_EVENT_HANDLER_ID = 1;
+    private static final int DEFAULT_TOP_COUNT = 10;
+    private static final String MESSAGE_PREFIX = "&7[&bTopper&7] &r";
+    private static final String DEFAULT_DISPLAY_LINE = "&7[&b{index}&7] &b{name} &7- &b{value}";
 
     private final Map<Integer, Runnable> taskRunnables = new HashMap<>();
     private final Map<Integer, Integer> taskIds = new HashMap<>();
@@ -49,6 +52,7 @@ public class TopperPlugin extends PumpkinPlugin {
     private Server.Server_ server;
     private PumpkinConfig config;
     private TopPlayerNumberTemplate template;
+
 
     @Override
     public Metadata.PluginMetadata metadata() {
@@ -77,6 +81,8 @@ public class TopperPlugin extends PumpkinPlugin {
                 )
             );
             if (permissionResult.tag != Plugin.Result.OK) {
+                closeQuietly(server);
+                server = null;
                 return err("Failed to register permission: " + permissionResult.getErr());
             }
 
@@ -94,11 +100,11 @@ public class TopperPlugin extends PumpkinPlugin {
             return ok();
         } catch (Throwable t) {
             Logging.log(Logging.Level.ERROR, "Failed to load Topper: " + t);
-            if (server != null) {
-                server.close();
-                server = null;
-            }
+            closeQuietly(server);
+            server = null;
             return err("Failed to load Topper: " + t);
+        } finally {
+            closeQuietly(context);
         }
     }
 
@@ -138,28 +144,69 @@ public class TopperPlugin extends PumpkinPlugin {
     }
 
     @Override
-    public void handleEvent(int eventId, Server.Server_ server, Event.Event_ event) {
-        if (eventId != JOIN_EVENT_HANDLER_ID) {
-            return;
-        }
+    public Plugin.Result<Integer, Command.CommandError> handleCommand(
+        int commandId,
+        Command.CommandSender sender,
+        Server.Server_ server,
+        Command.ConsumedArgs args
+    ) {
         try {
-            Plugin.Result<Event.PlayerJoinEvent, Plugin.Tuple0> result = event.getPlayerJoin();
-            if (result.tag != Plugin.Result.OK) {
-                return;
-            }
-            Event.PlayerJoinEvent joinEvent = result.getOk();
-            Player.Player_ player = joinEvent.player();
-            try {
-                UUID uuid = toJavaUuid(player.getId());
-                playerNames.put(uuid, player.getName());
-                if (template != null) {
-                    template.getTopManager().create(uuid);
-                }
-            } finally {
-                player.close();
+            return super.handleCommand(commandId, sender, server, args);
+        } finally {
+            closeQuietly(args);
+            closeQuietly(server);
+            closeQuietly(sender);
+        }
+    }
+
+    @Override
+    public Command.CommandSuggestions handleCommandSuggestion(
+        int handlerId,
+        Command.CommandSender sender,
+        Server.Server_ server,
+        Command.SuggestionRequest request
+    ) {
+        try {
+            return super.handleCommandSuggestion(handlerId, sender, server, request);
+        } finally {
+            closeQuietly(server);
+            closeQuietly(sender);
+        }
+    }
+
+    @Override
+    public void handleEvent(int eventId, Server.Server_ server, Event.Event_ event) {
+        try {
+            if (eventId == JOIN_EVENT_HANDLER_ID) {
+                handlePlayerJoin(event);
             }
         } catch (Throwable t) {
-            Logging.log(Logging.Level.WARN, "Failed to handle player join: " + t);
+            Logging.log(Logging.Level.WARN, "Failed to handle event " + eventId + ": " + t);
+        } finally {
+            // workaround: wit-bindgen-java does not drop borrowed export resources;
+            // the resulting dangling borrow makes Wasmtime trap on task.return.
+            releaseBorrowedEvent(event);
+            closeQuietly(server);
+        }
+    }
+
+    private void handlePlayerJoin(Event.Event_ event) {
+        Plugin.Result<Event.PlayerJoinEvent, Plugin.Tuple0> result = event.getPlayerJoin();
+        if (result.tag != Plugin.Result.OK) {
+            return;
+        }
+        Event.PlayerJoinEvent joinEvent = result.getOk();
+        Player.Player_ player = joinEvent.player();
+        Text.TextComponent joinMessage = joinEvent.joinMessage();
+        try {
+            UUID uuid = toJavaUuid(player.getId());
+            playerNames.put(uuid, player.getName());
+            if (template != null) {
+                template.getTopManager().create(uuid);
+            }
+        } finally {
+            player.close();
+            joinMessage.close();
         }
     }
 
@@ -179,7 +226,7 @@ public class TopperPlugin extends PumpkinPlugin {
             return new Command.CommandSuggestions(request.start(), request.remaining().length(), values);
         });
         execute(holderArg, (sender, server, args) -> {
-            showTop(sender, getStringArg(args, "holder"), 10);
+            showTop(sender, getStringArg(args, "holder"), DEFAULT_TOP_COUNT);
             return Plugin.Result.ok(1);
         });
 
@@ -188,7 +235,7 @@ public class TopperPlugin extends PumpkinPlugin {
             Command.ArgumentType.integer(new Plugin.Tuple2<>(Optional.of(1), Optional.of(50)))
         );
         execute(countArg, (sender, server, args) -> {
-            showTop(sender, getStringArg(args, "holder"), getCountArg(args, 10));
+            showTop(sender, getStringArg(args, "holder"), getCountArg(args, DEFAULT_TOP_COUNT));
             return Plugin.Result.ok(1);
         });
         holderArg.then(countArg);
@@ -197,10 +244,10 @@ public class TopperPlugin extends PumpkinPlugin {
         execute(reloadNode, (sender, server, args) -> {
             try {
                 reload();
-                sender.sendMessage(Text.TextComponent.text("Topper reloaded"));
+                sender.sendMessage(message("&aSuccess"));
             } catch (Throwable t) {
                 Logging.log(Logging.Level.WARN, "Failed to reload Topper: " + t);
-                sender.sendMessage(Text.TextComponent.text("Failed to reload Topper: " + t));
+                sender.sendMessage(message("&cFailed to reload Topper: &f" + t));
             }
             return Plugin.Result.ok(1);
         });
@@ -214,9 +261,9 @@ public class TopperPlugin extends PumpkinPlugin {
         execute(command, (sender, server, args) -> {
             Map<String, Map<String, Object>> holders = config.holders();
             if (holders.isEmpty()) {
-                sender.sendMessage(Text.TextComponent.text("No Topper holders configured"));
+                sender.sendMessage(message("&cNo Topper holders configured"));
             } else {
-                sender.sendMessage(Text.TextComponent.text("Topper holders: " + String.join(", ", holders.keySet())));
+                sender.sendMessage(message("&bHolders: &f" + String.join("&7, &f", holders.keySet())));
             }
             return Plugin.Result.ok(1);
         });
@@ -224,38 +271,71 @@ public class TopperPlugin extends PumpkinPlugin {
     }
 
     private void showTop(Command.CommandSender sender, String holderName, int count) {
+        try {
+            showTopInternal(sender, holderName, count);
+        } catch (Throwable t) {
+            Logging.log(Logging.Level.WARN, "Failed to show top: " + t);
+            sender.sendMessage(message("&cFailed to show top: &f" + t));
+        }
+    }
+
+    private void showTopInternal(Command.CommandSender sender, String holderName, int count) {
         if (holderName == null || holderName.isEmpty()) {
-            sender.sendMessage(Text.TextComponent.text("Usage: /topper <holder> [count]"));
+            sender.sendMessage(message("&cUsage: /topper <holder> [count]"));
             return;
         }
         Optional<NumberTopHolder> optional = template == null
             ? Optional.empty()
             : template.getTopManager().getHolder(holderName);
         if (!optional.isPresent()) {
-            sender.sendMessage(Text.TextComponent.text("Holder not found: " + holderName));
+            sender.sendMessage(message("&cThe top holder is not found: &f" + holderName));
             return;
         }
         NumberTopHolder holder = optional.get();
         var snapshot = holder.getSnapshotAgent().getSnapshot();
         if (snapshot.isEmpty()) {
-            sender.sendMessage(Text.TextComponent.text("No data for holder: " + holderName));
+            sender.sendMessage(message("&cNo top entry"));
             return;
         }
-        SimpleQueryDisplay<UUID, Double> display = holder.getValueDisplay();
-        int shown = 0;
-        for (int i = 0; i < snapshot.size() && shown < count; i++) {
-            Optional<Map.Entry<UUID, Double>> entryOptional = snapshot.getByIndex(i);
-            if (!entryOptional.isPresent()) {
-                break;
-            }
-            UUID key = entryOptional.get().getKey();
-            Double value = entryOptional.get().getValue();
-            String line = (i + 1) + ". " + display.getDisplayName(key) + " - " + display.getDisplayValue(value, "");
-            sender.sendMessage(Text.TextComponent.text(line));
-            shown++;
+        Map<String, Object> holderSettings = config.holders().get(holderName);
+        Object lineSetting = holderSettings == null ? null : holderSettings.get("line");
+        String lineTemplate = lineSetting == null ? DEFAULT_DISPLAY_LINE : String.valueOf(lineSetting);
+        PumpkinTopDisplayLine displayLine = new PumpkinTopDisplayLine(holder, lineTemplate);
+        int countToShow = Math.min(count, snapshot.size());
+        for (int i = 1; i <= countToShow; i++) {
+            sender.sendMessage(colored(displayLine.display(i)));
         }
-        if (shown == 0) {
-            sender.sendMessage(Text.TextComponent.text("No data for holder: " + holderName));
+        if (countToShow == 0) {
+            sender.sendMessage(message("&cNo top entry"));
+        }
+    }
+
+    private static Text.TextComponent colored(String legacyText) {
+        return Text.TextComponent.fromLegacyStringWithCode(legacyText, '&');
+    }
+
+    private static Text.TextComponent message(String legacyBody) {
+        return colored(MESSAGE_PREFIX + legacyBody);
+    }
+
+    private static void releaseBorrowedEvent(Event.Event_ event) {
+        if (event == null) {
+            return;
+        }
+        int eventHandle = event.takeHandle();
+        if (eventHandle != 0) {
+            Event.Event_.fromOwn(eventHandle).close();
+        }
+    }
+
+    private static void closeQuietly(AutoCloseable closeable) {
+        if (closeable == null) {
+            return;
+        }
+        try {
+            closeable.close();
+        } catch (Throwable t) {
+            Logging.log(Logging.Level.WARN, "Failed to close resource: " + t);
         }
     }
 

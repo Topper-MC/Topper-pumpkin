@@ -11,9 +11,10 @@ repositories {
 }
 
 dependencies {
-    implementation("me.hsgamer:topper-template-top-player-number:4.24.0")
-    implementation("me.hsgamer:topper-agent-storage:4.24.0")
-    implementation("me.hsgamer:topper-storage-flat-converter:4.24.0")
+    implementation("me.hsgamer:topper-template-top-player-number:4.24.1")
+    implementation("me.hsgamer:topper-agent-storage:4.24.1")
+    implementation("me.hsgamer:topper-storage-flat-converter:4.24.1")
+    implementation("me.hsgamer:topper-template-snapshot-display-line:4.24.1")
 }
 
 tasks.withType<JavaCompile>().configureEach {

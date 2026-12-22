@@ -29,6 +29,8 @@ public final class PumpkinConfig {
         "#   reverse=true to sort lowest first (default false = highest first)",
         "#   Other NumberTopHolder options: default-value, default-value-display,",
         "#   null-name, null-uuid, null-value, show-errors, reset-on-error",
+        "#   line=<display line template> with {index}, {key}, {name}, {value}, {value_<format>}",
+        "#   (supports & color codes; default: &7[&b{index}&7] &b{name} &7- &b{value})",
         "holder.deaths.type=statistic",
         "holder.deaths.statistic=deaths",
         "holder.deaths.reverse=false",
