@@ -1,0 +1,66 @@
+# Topper Pumpkin
+
+Topper leaderboards for [Pumpkin](https://pumpkinmc.org/), compiled with TeaVM to a WebAssembly component.
+
+## Why this exists
+
+This repo is an experiment: can a PumpkinMC plugin be written in Java and compiled all the way to a WASM component? TeaVM and the Wasm GC proposal make this possible — GC-based languages like Java can now be compiled to WebAssembly and run both in the browser and as plugins inside native projects. I wanted to see how far that approach can go with Pumpkin's Java SDK, where it breaks, and what workarounds it needs.
+
+It also exists because I dislike the trend of "rustifying" plugins. By that I mean treating Rust as the assumed language for plugins: documenting and supporting only Rust, providing only Rust tooling/macros, or expecting existing Java/other-language code to be rewritten in Rust just because the server itself is written in Rust. Lately projects also get "rustified" with AI assistance purely for high performance and low memory usage; the drawback is that we alienate ourselves from a language we don't truly understand yet and end up unable to change our own code without leaning on AI. In the end, a plugin is just a WASM component running inside an engine, and the component model is language-agnostic. Plugin authors should not be forced into Rust just to target Pumpkin; Java (and existing code like Topper core) should remain usable.
+
+This is a proof of concept, not a maintained leaderboard plugin. It also records the rough edges I hit: TeaVM lacks `java.time`, reflection and some concurrency primitives; its `java.io` is in-memory only; and Pumpkin has no WIT interfaces for files or file formats yet — hence the custom WASI WIT/bindings/componentize steps in the build. I'll revisit this once PumpkinMC is stable and exposes proper WIT interfaces for files and file formats to build data and config files, at which point those workarounds should disappear.
+
+## Layout
+
+- `src/main/java/me/hsgamer/topper/pumpkin/TopperPlugin.java` — plugin entrypoint: Topper template wiring, `/topper` command, player join event, task scheduling, pumpkin-statistic value providers.
+- `src/main/java/me/hsgamer/topper/pumpkin/config/PumpkinConfig.java` — `config.properties` loading, holders and task settings.
+- `src/main/java/me/hsgamer/topper/pumpkin/storage/PumpkinFlatDataStorage.java` — flat `DataStorage` backed by the host's WASI `data` preopen.
+- `src/main/java/me/hsgamer/topper/pumpkin/wasi/HostFiles.java` — WASI file read/write.
+- `src/main/java/me/hsgamer/topper/pumpkin/util/FlatProperties.java` — UTF-8 `key=value` codec.
+
+No WIT files are checked in. `build.gradle.kts` extracts the SDK WIT snapshot from `pumpkin-api-java` into `build/generated/pumpkin-wit`, downloads the pinned WASI WIT deps (`filesystem.wit`, `clocks.wit` from wasmtime `v51.0.2`) into `build/wasi-wit/deps`, adds the `wasi:filesystem` imports, generates Java bindings, and componentizes the result.
+
+## Build
+
+Prerequisites: JDK 17+, Gradle, and network access for Maven Central/GitHub (Topper `4.24.0` is resolved from Maven Central):
+
+```sh
+gradle build
+# -> build/topper-pumpkin.wasm
+```
+
+No external tools need to be installed manually: the Pumpkin Gradle plugin downloads `wit-bindgen-java`, TeaVM comes from Maven Central, and the WASI WIT deps are fetched by `prepareWasiWit`.
+
+Copy `build/topper-pumpkin.wasm` into the Pumpkin server's `plugins/` directory. Use Pumpkin **canary** (API 0.2.0 components need component-model async-stackful support; stable 0.3.0 fails to parse them).
+
+The plugin requests `fs.read.data` and `fs.write.data`; approve them in `pumpkin.toml` (`allowed_permissions`) or a plugin override.
+
+## Configuration
+
+On first load the plugin writes `plugins/data/topper/config.properties`. Edit and run `/topper reload` from console.
+
+```properties
+# task timings in ticks (20 ticks = 1 second)
+task.update.delay=1
+task.update.set.delay=1
+task.save.delay=20
+task.update.entry-per-tick=10
+task.save.entry-per-tick=10
+task.update.max-skips=1
+
+# holders: holder.<name>.<option>=<value>
+holder.deaths.type=statistic
+holder.deaths.statistic=deaths
+holder.deaths.reverse=false
+```
+
+- `statistic`: any Pumpkin custom statistic (e.g. `deaths`, `mob_kills`, `player_kills`, `play_time`, `walk_one_cm`).
+- Other holder options supported by `NumberTopHolder.MapSettings`: `default-value`, `default-value-display`, `null-name`, `null-uuid`, `null-value`, `show-errors`, `reset-on-error`, `reverse`.
+
+## Commands
+
+- `/topper` — list configured holders.
+- `/topper <holder> [count]` — show the top entries (count 1..50, default 10).
+- `/topper reload` — reload `config.properties` and rebuild holders.
+
+Permission node: `topper:command.topper` (default allow).
