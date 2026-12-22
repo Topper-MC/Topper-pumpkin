@@ -1,0 +1,79 @@
+# Topper Pumpkin
+
+Topper leaderboards for [Pumpkin](https://pumpkinmc.org/), written in Java and compiled to a WebAssembly component.
+
+## About
+
+This is a proof of concept showing that Pumpkin plugins do not have to be written in Rust. It ports Topper's leaderboard template to Pumpkin's Java SDK and packages it as a WASM component.
+
+This is not a maintained leaderboard plugin. Value providers are currently limited to vanilla custom statistics, and offline players fall back to their UUID as a display name.
+
+## Build
+
+Prerequisites: JDK 17+ and Gradle.
+
+```sh
+gradle build
+# -> build/topper-pumpkin.wasm
+```
+
+## Install
+
+Copy `build/topper-pumpkin.wasm` into the Pumpkin server's `plugins/` directory.
+
+Use the latest Pumpkin stable release.
+
+Approve the `fs.read.data` and `fs.write.data` permissions in `pumpkin.toml` (`allowed_permissions`) or in the plugin override.
+
+## Configuration
+
+On first load the plugin writes `plugins/data/topper/config.json`. Edit it and run `/topper reload`.
+
+```json
+{
+  "task": {
+    "update": {
+      "delay": 1,
+      "set-delay": 1,
+      "entry-per-tick": 10,
+      "max-skips": 1
+    },
+    "save": {
+      "delay": 20,
+      "entry-per-tick": 10
+    }
+  },
+  "holders": {
+    "deaths": {
+      "type": "statistic",
+      "statistic": "deaths",
+      "reverse": false
+    },
+    "mob_kills": {
+      "type": "statistic",
+      "statistic": "mob_kills",
+      "reverse": false
+    },
+    "jump": {
+      "type": "statistic",
+      "statistic": "jump",
+      "reverse": false
+    }
+  }
+}
+```
+
+- Data is stored per holder in `<holder>.json`.
+- `task` timings are in ticks (20 ticks = 1 second).
+- `holders.<name>.<option>` configures a holder. `type: statistic` is currently the only value provider.
+- `statistic`: any Pumpkin custom statistic (e.g. `deaths`, `mob_kills`, `player_kills`, `play_time`, `walk_one_cm`).
+- Other holder options: `default-value`, `default-value-display`, `null-name`, `null-uuid`, `null-value`, `show-errors`, `reset-on-error`, `reverse`.
+- `line`: display line template with `{index}`, `{key}`, `{name}`, `{value}` and `{value_<formatQuery>}`. Supports `&` legacy color codes. Default: `&7[&b{index}&7] &b{name} &7- &b{value}`.
+
+## Commands
+
+- `/topper` — list configured holders.
+- `/topper <holder> [count]` — show the top entries (count 1..50, default 10).
+- `/topper reload` — reload `config.json` and rebuild holders.
+
+Permission node: `topper:command.topper` (default allow).
