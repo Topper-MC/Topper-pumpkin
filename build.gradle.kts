@@ -15,7 +15,7 @@ dependencies {
     implementation("me.hsgamer:topper-agent-storage:4.24.1")
     implementation("me.hsgamer:topper-storage-flat-converter:4.24.1")
     implementation("me.hsgamer:topper-template-snapshot-display-line:4.24.1")
-    implementation("com.eclipsesource.minimal-json:minimal-json:0.9.5")
+    implementation("com.grack:nanojson:1.10")
 }
 
 tasks.withType<JavaCompile>().configureEach {

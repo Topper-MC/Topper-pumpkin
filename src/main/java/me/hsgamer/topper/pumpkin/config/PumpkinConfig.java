@@ -6,10 +6,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-import com.eclipsesource.json.Json;
-import com.eclipsesource.json.JsonArray;
-import com.eclipsesource.json.JsonObject;
-import com.eclipsesource.json.JsonValue;
+import com.grack.nanojson.JsonParser;
+import com.grack.nanojson.JsonParserException;
 import me.hsgamer.topper.pumpkin.wasi.HostFiles;
 import wit.imports.pumpkin.plugin.Logging;
 
@@ -77,7 +75,7 @@ public final class PumpkinConfig {
             }
             Map<String, Object> options = new LinkedHashMap<>();
             for (Map.Entry<?, ?> optionEntry : ((Map<?, ?>) holderEntry.getValue()).entrySet()) {
-                options.put(String.valueOf(optionEntry.getKey()), optionEntry.getValue());
+                options.put(String.valueOf(optionEntry.getKey()), toJava(optionEntry.getValue()));
             }
             result.put(String.valueOf(holderEntry.getKey()), options);
         }
@@ -156,59 +154,52 @@ public final class PumpkinConfig {
 
     private static Map<String, Object> parse(String text) {
         try {
-            JsonValue root = Json.parse(text);
-            if (!root.isObject()) {
+            Object root = JsonParser.any().from(text);
+            if (!(root instanceof Map)) {
                 Logging.log(Logging.Level.WARN, "Invalid Topper config: root must be a JSON object");
                 return defaultValues();
             }
-            return toMap(root.asObject());
-        } catch (RuntimeException e) {
+            return toMap(root);
+        } catch (JsonParserException | RuntimeException e) {
             Logging.log(Logging.Level.WARN, "Failed to parse Topper config: " + e);
             return defaultValues();
         }
     }
 
     private static Map<String, Object> defaultValues() {
-        return toMap(Json.parse(DEFAULT_CONFIG).asObject());
+        try {
+            return toMap(JsonParser.any().from(DEFAULT_CONFIG));
+        } catch (JsonParserException e) {
+            throw new IllegalStateException("Invalid default Topper config", e);
+        }
     }
 
-    private static Map<String, Object> toMap(JsonObject object) {
+    private static Map<String, Object> toMap(Object value) {
         Map<String, Object> result = new LinkedHashMap<>();
-        for (JsonObject.Member member : object) {
-            result.put(member.getName(), toJava(member.getValue()));
+        if (!(value instanceof Map)) {
+            return result;
+        }
+        for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
+            result.put(String.valueOf(entry.getKey()), toJava(entry.getValue()));
         }
         return result;
     }
 
-    private static Object toJava(JsonValue value) {
-        if (value.isNull()) {
-            return null;
-        }
-        if (value.isString()) {
-            return value.asString();
-        }
-        if (value.isBoolean()) {
-            return value.asBoolean();
-        }
-        if (value.isNumber()) {
-            String raw = value.toString();
-            try {
-                return Long.parseLong(raw);
-            } catch (NumberFormatException e) {
-                return value.asDouble();
+    private static Object toJava(Object value) {
+        if (value instanceof Map) {
+            Map<String, Object> result = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
+                result.put(String.valueOf(entry.getKey()), toJava(entry.getValue()));
             }
+            return result;
         }
-        if (value.isArray()) {
-            List<Object> list = new ArrayList<>();
-            JsonArray array = value.asArray();
-            for (JsonValue item : array) {
-                list.add(toJava(item));
+        if (value instanceof List) {
+            List<Object> result = new ArrayList<>();
+            for (Object item : (List<?>) value) {
+                result.add(toJava(item));
             }
-            return list;
+            return result;
         }
-        if (value.isObject()) {
-            return toMap(value.asObject());
-        }
-        return null;
+        return value;
     }
 }

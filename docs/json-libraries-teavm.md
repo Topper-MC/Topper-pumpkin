@@ -156,10 +156,12 @@ model/bean reflection support.
 
 For this Java plugin, use one of the tested tree/stream libraries:
 
-- **`minimal-json:0.9.5`** — recommended default (tiny, reflection-free, no
-  dependencies).
-- **`org.json:json:20240303`** or **`nanojson:1.9`** — alternatives with
-  different API styles.
+- **`nanojson:1.9`/`1.10`** — currently used by this repo (tiny, reflection-free,
+  no dependencies, maintained).
+- **`org.json:json`** — actively maintained alternative with a different API
+  style.
+- **`minimal-json:0.9.5`** — works and is tiny, but its last release was 2017;
+  avoid for new code unless small size matters more than maintenance.
 - Avoid **Gson**, **Jackson**, **Moshi**, **avaje-jsonb**, **DSL-JSON**,
   **fastjson2**, **json-smart**, **Parsson/Jakarta JSON**, and **djomo** in the
   current TeaVM Wasm GC setup.

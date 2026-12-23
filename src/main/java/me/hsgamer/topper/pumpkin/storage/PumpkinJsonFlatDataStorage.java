@@ -6,9 +6,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 
-import com.eclipsesource.json.Json;
-import com.eclipsesource.json.JsonObject;
-import com.eclipsesource.json.JsonValue;
+import com.grack.nanojson.JsonObject;
+import com.grack.nanojson.JsonParser;
+import com.grack.nanojson.JsonParserException;
+import com.grack.nanojson.JsonWriter;
 import me.hsgamer.topper.pumpkin.wasi.HostFiles;
 import me.hsgamer.topper.storage.flat.core.FlatDataStorage;
 import me.hsgamer.topper.storage.flat.core.FlatValueConverter;
@@ -65,19 +66,19 @@ public class PumpkinJsonFlatDataStorage<K, V> extends FlatDataStorage<PumpkinJso
     private static Map<String, String> parse(String fileName, String text) {
         Map<String, String> result = new LinkedHashMap<>();
         try {
-            JsonValue root = Json.parse(text);
-            if (!root.isObject()) {
+            Object root = JsonParser.any().from(text);
+            if (!(root instanceof Map)) {
                 Logging.log(Logging.Level.WARN, "Invalid JSON data file " + fileName + ": root must be an object");
                 return result;
             }
-            for (JsonObject.Member member : root.asObject()) {
-                JsonValue value = member.getValue();
-                if (value.isNull()) {
+            for (Map.Entry<?, ?> entry : ((Map<?, ?>) root).entrySet()) {
+                Object value = entry.getValue();
+                if (value == null) {
                     continue;
                 }
-                result.put(member.getName(), value.isString() ? value.asString() : value.toString());
+                result.put(String.valueOf(entry.getKey()), value instanceof String ? (String) value : String.valueOf(value));
             }
-        } catch (RuntimeException e) {
+        } catch (JsonParserException | RuntimeException e) {
             Logging.log(Logging.Level.WARN, "Failed to parse JSON data file " + fileName + ": " + e);
         }
         return result;
@@ -86,13 +87,9 @@ public class PumpkinJsonFlatDataStorage<K, V> extends FlatDataStorage<PumpkinJso
     private static byte[] serialize(Map<String, String> data) {
         JsonObject object = new JsonObject();
         for (Map.Entry<String, String> entry : data.entrySet()) {
-            if (entry.getValue() == null) {
-                object.add(entry.getKey(), Json.NULL);
-            } else {
-                object.add(entry.getKey(), entry.getValue());
-            }
+            object.put(entry.getKey(), entry.getValue());
         }
-        return object.toString().getBytes(StandardCharsets.UTF_8);
+        return JsonWriter.string(object).getBytes(StandardCharsets.UTF_8);
     }
 
     public static final class HostFile {
