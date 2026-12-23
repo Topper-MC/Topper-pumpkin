@@ -14,6 +14,7 @@ import me.hsgamer.topper.agent.core.AgentHolder;
 import me.hsgamer.topper.agent.update.UpdateAgent;
 import me.hsgamer.topper.pumpkin.config.PumpkinConfig;
 import me.hsgamer.topper.pumpkin.storage.PumpkinFlatDataStorage;
+import me.hsgamer.topper.pumpkin.storage.PumpkinJsonFlatDataStorage;
 import me.hsgamer.topper.pumpkin.template.PumpkinTopDisplayLine;
 import me.hsgamer.topper.storage.core.DataStorage;
 import me.hsgamer.topper.storage.flat.converter.NumberFlatValueConverter;
@@ -409,11 +410,7 @@ public class TopperPlugin extends PumpkinPlugin {
         }) {
             @Override
             public Function<String, DataStorage<UUID, Double>> getStorageSupplier() {
-                return name -> new PumpkinFlatDataStorage<>(
-                    name,
-                    new UUIDFlatValueConverter(),
-                    new NumberFlatValueConverter<>(Number::doubleValue)
-                );
+                return name -> createStorage(name);
             }
 
             @Override
@@ -436,6 +433,21 @@ public class TopperPlugin extends PumpkinPlugin {
                 return resolvePlayerName(uuid);
             }
         };
+    }
+
+    private DataStorage<UUID, Double> createStorage(String name) {
+        if ("json".equals(config.storageType())) {
+            return new PumpkinJsonFlatDataStorage<>(
+                name,
+                new UUIDFlatValueConverter(),
+                new NumberFlatValueConverter<>(Number::doubleValue)
+            );
+        }
+        return new PumpkinFlatDataStorage<>(
+            name,
+            new UUIDFlatValueConverter(),
+            new NumberFlatValueConverter<>(Number::doubleValue)
+        );
     }
 
     private Optional<ValueProvider<UUID, Double>> buildValueProvider(Map<String, Object> settings) {

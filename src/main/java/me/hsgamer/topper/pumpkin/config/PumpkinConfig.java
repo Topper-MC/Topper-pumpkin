@@ -1,123 +1,214 @@
 package me.hsgamer.topper.pumpkin.config;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
-import me.hsgamer.topper.pumpkin.util.FlatProperties;
+import com.eclipsesource.json.Json;
+import com.eclipsesource.json.JsonArray;
+import com.eclipsesource.json.JsonObject;
+import com.eclipsesource.json.JsonValue;
 import me.hsgamer.topper.pumpkin.wasi.HostFiles;
 import wit.imports.pumpkin.plugin.Logging;
 
 public final class PumpkinConfig {
-    private static final String FILE_NAME = "config.properties";
+    private static final String FILE_NAME = "config.json";
     private static final String DEFAULT_CONFIG = String.join("\n",
-        "# Topper configuration",
-        "# Format: key=value (lines starting with # or ! are comments)",
-        "",
-        "# Ticks between update/save task runs (20 ticks = 1 second)",
-        "task.update.delay=1",
-        "task.update.set.delay=1",
-        "task.save.delay=20",
-        "",
-        "# How many entries are processed per task run",
-        "task.update.entry-per-tick=10",
-        "task.save.entry-per-tick=10",
-        "task.update.max-skips=1",
-        "",
-        "# Holders: holder.<name>.<option>=<value>",
-        "#   type=statistic (currently the only value provider)",
-        "#   statistic=<vanilla custom statistic> (deaths, mob_kills, player_kills, play_time, ...)",
-        "#   reverse=true to sort lowest first (default false = highest first)",
-        "#   Other NumberTopHolder options: default-value, default-value-display,",
-        "#   null-name, null-uuid, null-value, show-errors, reset-on-error",
-        "#   line=<display line template> with {index}, {key}, {name}, {value}, {value_<format>}",
-        "#   (supports & color codes; default: &7[&b{index}&7] &b{name} &7- &b{value})",
-        "holder.deaths.type=statistic",
-        "holder.deaths.statistic=deaths",
-        "holder.deaths.reverse=false",
-        "",
-        "holder.mob_kills.type=statistic",
-        "holder.mob_kills.statistic=mob_kills",
-        "holder.mob_kills.reverse=false",
+        "{",
+        "  \"storage-type\": \"properties\",",
+        "  \"task\": {",
+        "    \"update\": {",
+        "      \"delay\": 1,",
+        "      \"set-delay\": 1,",
+        "      \"entry-per-tick\": 10,",
+        "      \"max-skips\": 1",
+        "    },",
+        "    \"save\": {",
+        "      \"delay\": 20,",
+        "      \"entry-per-tick\": 10",
+        "    }",
+        "  },",
+        "  \"holders\": {",
+        "    \"deaths\": {",
+        "      \"type\": \"statistic\",",
+        "      \"statistic\": \"deaths\",",
+        "      \"reverse\": false",
+        "    },",
+        "    \"mob_kills\": {",
+        "      \"type\": \"statistic\",",
+        "      \"statistic\": \"mob_kills\",",
+        "      \"reverse\": false",
+        "    },",
+        "    \"jump\": {",
+        "      \"type\": \"statistic\",",
+        "      \"statistic\": \"jump\",",
+        "      \"reverse\": false",
+        "    }",
+        "  }",
+        "}",
         ""
     );
 
-    private Map<String, String> values;
+    private Map<String, Object> values;
 
-    private PumpkinConfig(Map<String, String> values) {
+    private PumpkinConfig(Map<String, Object> values) {
         this.values = values;
     }
 
     public static PumpkinConfig loadOrCreate() {
-        String text = HostFiles.readText(FILE_NAME);
-        if (text == null) {
-            HostFiles.writeText(FILE_NAME, DEFAULT_CONFIG);
-            text = DEFAULT_CONFIG;
-        }
-        return new PumpkinConfig(FlatProperties.parse(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        return new PumpkinConfig(parse(readOrCreate()));
     }
 
     public void reload() {
-        String text = HostFiles.readText(FILE_NAME);
-        if (text == null) {
-            HostFiles.writeText(FILE_NAME, DEFAULT_CONFIG);
-            text = DEFAULT_CONFIG;
-        }
-        values = FlatProperties.parse(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        values = parse(readOrCreate());
     }
 
     public Map<String, Map<String, Object>> holders() {
         Map<String, Map<String, Object>> result = new LinkedHashMap<>();
-        for (Map.Entry<String, String> entry : values.entrySet()) {
-            String key = entry.getKey();
-            if (!key.startsWith("holder.")) {
+        Object rawHolders = get("holders");
+        if (!(rawHolders instanceof Map)) {
+            return result;
+        }
+        for (Map.Entry<?, ?> holderEntry : ((Map<?, ?>) rawHolders).entrySet()) {
+            if (!(holderEntry.getValue() instanceof Map)) {
                 continue;
             }
-            String rest = key.substring("holder.".length());
-            int dot = rest.indexOf('.');
-            if (dot <= 0 || dot == rest.length() - 1) {
-                continue;
+            Map<String, Object> options = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> optionEntry : ((Map<?, ?>) holderEntry.getValue()).entrySet()) {
+                options.put(String.valueOf(optionEntry.getKey()), optionEntry.getValue());
             }
-            String holder = rest.substring(0, dot);
-            String option = rest.substring(dot + 1);
-            result.computeIfAbsent(holder, k -> new LinkedHashMap<>()).put(option, entry.getValue());
+            result.put(String.valueOf(holderEntry.getKey()), options);
         }
         return result;
     }
 
+    public String storageType() {
+        Object raw = get("storage-type");
+        if (raw == null) {
+            return "properties";
+        }
+        String value = String.valueOf(raw).trim().toLowerCase(Locale.ROOT);
+        if (value.equals("properties") || value.equals("json")) {
+            return value;
+        }
+        Logging.log(Logging.Level.WARN, "Invalid storage-type: " + raw + " (using properties)");
+        return "properties";
+    }
+
     public int taskUpdateDelay() {
-        return Math.max(1, getInt("task.update.delay", 1));
+        return Math.max(1, getInt(1, "task", "update", "delay"));
     }
 
     public int taskUpdateSetDelay() {
-        return Math.max(1, getInt("task.update.set.delay", 1));
+        return Math.max(1, getInt(1, "task", "update", "set-delay"));
     }
 
     public int taskSaveDelay() {
-        return Math.max(1, getInt("task.save.delay", 20));
+        return Math.max(1, getInt(20, "task", "save", "delay"));
     }
 
     public int taskUpdateEntryPerTick() {
-        return Math.max(1, getInt("task.update.entry-per-tick", 10));
+        return Math.max(1, getInt(10, "task", "update", "entry-per-tick"));
     }
 
     public int taskSaveEntryPerTick() {
-        return Math.max(1, getInt("task.save.entry-per-tick", 10));
+        return Math.max(1, getInt(10, "task", "save", "entry-per-tick"));
     }
 
     public int taskUpdateMaxSkips() {
-        return Math.max(0, getInt("task.update.max-skips", 1));
+        return Math.max(0, getInt(1, "task", "update", "max-skips"));
     }
 
-    private int getInt(String key, int defaultValue) {
-        String raw = values.get(key);
+    private int getInt(int defaultValue, String... path) {
+        Object raw = get(path);
         if (raw == null) {
             return defaultValue;
         }
         try {
-            return Integer.parseInt(raw.trim());
+            return Integer.parseInt(String.valueOf(raw).trim());
         } catch (NumberFormatException e) {
-            Logging.log(Logging.Level.WARN, "Invalid number for " + key + ": " + raw + " (using " + defaultValue + ")");
+            Logging.log(Logging.Level.WARN, "Invalid number for " + String.join(".", path) + ": " + raw + " (using " + defaultValue + ")");
             return defaultValue;
         }
+    }
+
+    private Object get(String... path) {
+        Object current = values;
+        for (String key : path) {
+            if (!(current instanceof Map)) {
+                return null;
+            }
+            current = ((Map<?, ?>) current).get(key);
+        }
+        return current;
+    }
+
+    private static String readOrCreate() {
+        String text = HostFiles.readText(FILE_NAME);
+        if (text == null) {
+            HostFiles.writeText(FILE_NAME, DEFAULT_CONFIG);
+            return DEFAULT_CONFIG;
+        }
+        return text;
+    }
+
+    private static Map<String, Object> parse(String text) {
+        try {
+            JsonValue root = Json.parse(text);
+            if (!root.isObject()) {
+                Logging.log(Logging.Level.WARN, "Invalid Topper config: root must be a JSON object");
+                return defaultValues();
+            }
+            return toMap(root.asObject());
+        } catch (RuntimeException e) {
+            Logging.log(Logging.Level.WARN, "Failed to parse Topper config: " + e);
+            return defaultValues();
+        }
+    }
+
+    private static Map<String, Object> defaultValues() {
+        return toMap(Json.parse(DEFAULT_CONFIG).asObject());
+    }
+
+    private static Map<String, Object> toMap(JsonObject object) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        for (JsonObject.Member member : object) {
+            result.put(member.getName(), toJava(member.getValue()));
+        }
+        return result;
+    }
+
+    private static Object toJava(JsonValue value) {
+        if (value.isNull()) {
+            return null;
+        }
+        if (value.isString()) {
+            return value.asString();
+        }
+        if (value.isBoolean()) {
+            return value.asBoolean();
+        }
+        if (value.isNumber()) {
+            String raw = value.toString();
+            try {
+                return Long.parseLong(raw);
+            } catch (NumberFormatException e) {
+                return value.asDouble();
+            }
+        }
+        if (value.isArray()) {
+            List<Object> list = new ArrayList<>();
+            JsonArray array = value.asArray();
+            for (JsonValue item : array) {
+                list.add(toJava(item));
+            }
+            return list;
+        }
+        if (value.isObject()) {
+            return toMap(value.asObject());
+        }
+        return null;
     }
 }
