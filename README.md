@@ -6,7 +6,7 @@ Topper leaderboards for [Pumpkin](https://pumpkinmc.org/), written in Java and c
 
 This is a proof of concept showing that Pumpkin plugins do not have to be written in Rust. It ports Topper's leaderboard template to Pumpkin's Java SDK and packages it as a WASM component.
 
-This is not a maintained leaderboard plugin. Value providers are currently limited to vanilla custom statistics, and offline players fall back to their UUID as a display name.
+This is not a maintained leaderboard plugin. Value providers are currently limited to vanilla custom statistics, and offline players fall back to their UUID as a display name. The SQLite WASI experiment is documented in [`docs/sqlite-wasi.md`](docs/sqlite-wasi.md).
 
 ## Build
 
