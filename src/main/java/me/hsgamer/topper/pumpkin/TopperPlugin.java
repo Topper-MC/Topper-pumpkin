@@ -3,20 +3,23 @@ package me.hsgamer.topper.pumpkin;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import me.hsgamer.topper.pumpkin.command.GetTopListCommand;
+import me.hsgamer.topper.pumpkin.command.ReloadCommand;
+import me.hsgamer.topper.pumpkin.config.MessageConfig;
 import me.hsgamer.topper.pumpkin.config.PumpkinConfig;
+import me.hsgamer.topper.pumpkin.listener.PlayerJoinListener;
 import me.hsgamer.topper.pumpkin.manager.TaskManager;
 import me.hsgamer.topper.pumpkin.manager.ValueProviderManager;
 import me.hsgamer.topper.pumpkin.provider.StatisticValueProvider;
 import me.hsgamer.topper.pumpkin.template.PumpkinStorageSupplierTemplate;
-import me.hsgamer.topper.pumpkin.template.PumpkinTopDisplayLine;
 import me.hsgamer.topper.pumpkin.template.PumpkinTopTemplate;
+import me.hsgamer.topper.pumpkin.util.PermissionUtil;
 import me.hsgamer.topper.pumpkin.util.UuidUtil;
-import me.hsgamer.topper.template.topplayernumber.holder.NumberTopHolder;
+import me.hsgamer.topper.pumpkin.util.WitUtil;
 import org.pumpkinmc.api.PumpkinPlugin;
 import wit.exports.pumpkin.plugin.Metadata;
 import wit.imports.pumpkin.plugin.Command;
@@ -26,22 +29,20 @@ import wit.imports.pumpkin.plugin.Logging;
 import wit.imports.pumpkin.plugin.Permission;
 import wit.imports.pumpkin.plugin.Player;
 import wit.imports.pumpkin.plugin.Server;
-import wit.imports.pumpkin.plugin.Text;
 import wit.worlds.Plugin;
 
 public class TopperPlugin extends PumpkinPlugin {
-    private static final String PERMISSION_COMMAND = "topper:command.topper";
-    private static final int JOIN_EVENT_HANDLER_ID = 1;
-    private static final int DEFAULT_TOP_COUNT = 10;
-    private static final String MESSAGE_PREFIX = "&7[&bTopper&7] &r";
-
     private final Map<UUID, String> playerNames = new HashMap<>();
     private final ValueProviderManager valueProviderManager = new ValueProviderManager();
     private final TaskManager taskManager = new TaskManager();
     private final PumpkinStorageSupplierTemplate storageSupplierTemplate = new PumpkinStorageSupplierTemplate();
+    private final GetTopListCommand getTopListCommand = new GetTopListCommand(this);
+    private final ReloadCommand reloadCommand = new ReloadCommand(this);
+    private final PlayerJoinListener playerJoinListener = new PlayerJoinListener(this);
 
     private Server.Server_ server;
     private PumpkinConfig config;
+    private MessageConfig messageConfig;
     private PumpkinTopTemplate template;
 
     public TopperPlugin() {
@@ -71,28 +72,21 @@ public class TopperPlugin extends PumpkinPlugin {
         try {
             server = context.getServer();
             config = PumpkinConfig.loadOrCreate();
+            messageConfig = MessageConfig.loadOrCreate();
 
-            Plugin.Result<Plugin.Tuple0, String> permissionResult = context.registerPermission(
-                new Permission.Permission_(
-                    PERMISSION_COMMAND,
-                    "Allows using the /topper command",
-                    Permission.PermissionDefault.allow(),
-                    new ArrayList<>()
-                )
-            );
-            if (permissionResult.tag != Plugin.Result.OK) {
-                closeQuietly(server);
+            String permissionError = PermissionUtil.registerPermission(context, Permissions.TOP, "Allows using /gettop", Permission.PermissionLevel.TWO);
+            if (permissionError == null) {
+                permissionError = PermissionUtil.registerPermission(context, Permissions.RELOAD, "Allows using /reloadtop", Permission.PermissionLevel.FOUR);
+            }
+            if (permissionError != null) {
+                WitUtil.closeQuietly(server);
                 server = null;
-                return err("Failed to register permission: " + permissionResult.getErr());
+                return err(permissionError);
             }
 
-            context.registerEvent(
-                JOIN_EVENT_HANDLER_ID,
-                Event.EventType.PLAYER_JOIN,
-                Event.EventPriority.NORMAL,
-                false
-            );
-            registerCommand(context);
+            playerJoinListener.register(context);
+            getTopListCommand.register(context);
+            reloadCommand.register(context);
 
             template = new PumpkinTopTemplate(this);
             template.enable();
@@ -100,11 +94,11 @@ public class TopperPlugin extends PumpkinPlugin {
             return ok();
         } catch (Throwable t) {
             Logging.log(Logging.Level.ERROR, "Failed to load Topper: " + t);
-            closeQuietly(server);
+            WitUtil.closeQuietly(server);
             server = null;
             return err("Failed to load Topper: " + t);
         } finally {
-            closeQuietly(context);
+            WitUtil.closeQuietly(context);
         }
     }
 
@@ -145,9 +139,9 @@ public class TopperPlugin extends PumpkinPlugin {
         try {
             return super.handleCommand(commandId, sender, server, args);
         } finally {
-            closeQuietly(args);
-            closeQuietly(server);
-            closeQuietly(sender);
+            WitUtil.closeQuietly(args);
+            WitUtil.closeQuietly(server);
+            WitUtil.closeQuietly(sender);
         }
     }
 
@@ -161,178 +155,55 @@ public class TopperPlugin extends PumpkinPlugin {
         try {
             return super.handleCommandSuggestion(handlerId, sender, server, request);
         } finally {
-            closeQuietly(server);
-            closeQuietly(sender);
+            WitUtil.closeQuietly(server);
+            WitUtil.closeQuietly(sender);
         }
     }
 
     @Override
     public void handleEvent(int eventId, Server.Server_ server, Event.Event_ event) {
         try {
-            if (eventId == JOIN_EVENT_HANDLER_ID) {
-                handlePlayerJoin(event);
+            if (eventId == PlayerJoinListener.HANDLER_ID) {
+                playerJoinListener.handle(event);
             }
         } catch (Throwable t) {
             Logging.log(Logging.Level.WARN, "Failed to handle event " + eventId + ": " + t);
         } finally {
             // workaround: wit-bindgen-java does not drop borrowed export resources;
             // the resulting dangling borrow makes Wasmtime trap on task.return.
-            releaseBorrowedEvent(event);
-            closeQuietly(server);
+            WitUtil.releaseBorrowedEvent(event);
+            WitUtil.closeQuietly(server);
         }
     }
 
-    private void handlePlayerJoin(Event.Event_ event) {
-        Plugin.Result<Event.PlayerJoinEvent, Plugin.Tuple0> result = event.getPlayerJoin();
-        if (result.tag != Plugin.Result.OK) {
-            return;
-        }
-        Event.PlayerJoinEvent joinEvent = result.getOk();
-        Player.Player_ player = joinEvent.player();
-        Text.TextComponent joinMessage = joinEvent.joinMessage();
-        try {
-            UUID uuid = UuidUtil.toJavaUuid(player.getId());
-            playerNames.put(uuid, player.getName());
-            if (template != null) {
-                template.getTopManager().create(uuid);
-            }
-        } finally {
-            player.close();
-            joinMessage.close();
+    @Override
+    public Command.Command_ execute(Command.Command_ command, PumpkinPlugin.CommandHandler handler) {
+        return super.execute(command, handler);
+    }
+
+    @Override
+    public Command.CommandNode execute(Command.CommandNode node, PumpkinPlugin.CommandHandler handler) {
+        return super.execute(node, handler);
+    }
+
+    @Override
+    public Command.CommandNode suggest(Command.CommandNode node, PumpkinPlugin.CommandSuggestionHandler handler) {
+        return super.suggest(node, handler);
+    }
+
+    public void onPlayerJoin(UUID uuid, String name) {
+        playerNames.put(uuid, name);
+        if (template != null) {
+            template.getTopManager().create(uuid);
         }
     }
 
-    private void registerCommand(Context.Context_ context) {
-        Command.CommandNode holderArg = Command.CommandNode.argument(
-            "holder",
-            Command.ArgumentType.string(Command.StringType.SINGLE_WORD)
-        );
-        suggest(holderArg, (sender, server, request) -> {
-            String remaining = request.remaining().toLowerCase(Locale.ROOT);
-            ArrayList<Command.CommandSuggestion> values = new ArrayList<>();
-            for (String name : config.holders().keySet()) {
-                if (remaining.isEmpty() || name.toLowerCase(Locale.ROOT).startsWith(remaining)) {
-                    values.add(new Command.CommandSuggestion(name, Optional.empty()));
-                }
-            }
-            return new Command.CommandSuggestions(request.start(), request.remaining().length(), values);
-        });
-        execute(holderArg, (sender, server, args) -> {
-            showTop(sender, getStringArg(args, "holder"), DEFAULT_TOP_COUNT);
-            return Plugin.Result.ok(1);
-        });
-
-        Command.CommandNode countArg = Command.CommandNode.argument(
-            "count",
-            Command.ArgumentType.integer(new Plugin.Tuple2<>(Optional.of(1), Optional.of(50)))
-        );
-        execute(countArg, (sender, server, args) -> {
-            showTop(sender, getStringArg(args, "holder"), getCountArg(args, DEFAULT_TOP_COUNT));
-            return Plugin.Result.ok(1);
-        });
-        holderArg.then(countArg);
-
-        Command.CommandNode reloadNode = Command.CommandNode.literal("reload");
-        execute(reloadNode, (sender, server, args) -> {
-            try {
-                reload();
-                sender.sendMessage(message("&aSuccess"));
-            } catch (Throwable t) {
-                Logging.log(Logging.Level.WARN, "Failed to reload Topper: " + t);
-                sender.sendMessage(message("&cFailed to reload Topper: &f" + t));
-            }
-            return Plugin.Result.ok(1);
-        });
-
-        Command.Command_ command = Command.Command_.constructor(
-            new ArrayList<>(List.of("topper")),
-            "Topper leaderboard command"
-        );
-        command.then(holderArg);
-        command.then(reloadNode);
-        execute(command, (sender, server, args) -> {
-            Map<String, Map<String, Object>> holders = config.holders();
-            if (holders.isEmpty()) {
-                sender.sendMessage(message("&cNo Topper holders configured"));
-            } else {
-                sender.sendMessage(message("&bHolders: &f" + String.join("&7, &f", holders.keySet())));
-            }
-            return Plugin.Result.ok(1);
-        });
-        context.registerCommand(command, PERMISSION_COMMAND);
-    }
-
-    private void showTop(Command.CommandSender sender, String holderName, int count) {
-        try {
-            showTopInternal(sender, holderName, count);
-        } catch (Throwable t) {
-            Logging.log(Logging.Level.WARN, "Failed to show top: " + t);
-            sender.sendMessage(message("&cFailed to show top: &f" + t));
-        }
-    }
-
-    private void showTopInternal(Command.CommandSender sender, String holderName, int count) {
-        if (holderName == null || holderName.isEmpty()) {
-            sender.sendMessage(message("&cUsage: /topper <holder> [count]"));
-            return;
-        }
-        Optional<NumberTopHolder> optional = template == null
-            ? Optional.empty()
-            : template.getTopManager().getHolder(holderName);
-        if (!optional.isPresent()) {
-            sender.sendMessage(message("&cThe top holder is not found: &f" + holderName));
-            return;
-        }
-        NumberTopHolder holder = optional.get();
-        var snapshot = holder.getSnapshotAgent().getSnapshot();
-        if (snapshot.isEmpty()) {
-            sender.sendMessage(message("&cNo top entry"));
-            return;
-        }
-        PumpkinTopDisplayLine displayLine = new PumpkinTopDisplayLine(holder);
-        int countToShow = Math.min(count, snapshot.size());
-        for (int i = 1; i <= countToShow; i++) {
-            sender.sendMessage(colored(displayLine.display(i)));
-        }
-        if (countToShow == 0) {
-            sender.sendMessage(message("&cNo top entry"));
-        }
-    }
-
-    private static Text.TextComponent colored(String legacyText) {
-        return Text.TextComponent.fromLegacyStringWithCode(legacyText, '&');
-    }
-
-    private static Text.TextComponent message(String legacyBody) {
-        return colored(MESSAGE_PREFIX + legacyBody);
-    }
-
-    private static void releaseBorrowedEvent(Event.Event_ event) {
-        if (event == null) {
-            return;
-        }
-        int eventHandle = event.takeHandle();
-        if (eventHandle != 0) {
-            Event.Event_.fromOwn(eventHandle).close();
-        }
-    }
-
-    private static void closeQuietly(AutoCloseable closeable) {
-        if (closeable == null) {
-            return;
-        }
-        try {
-            closeable.close();
-        } catch (Throwable t) {
-            Logging.log(Logging.Level.WARN, "Failed to close resource: " + t);
-        }
-    }
-
-    private void reload() {
+    public void reload() {
         if (template != null) {
             template.disable();
         }
         config.reload();
+        messageConfig.reload();
         if (template == null) {
             template = new PumpkinTopTemplate(this);
         }
@@ -385,42 +256,16 @@ public class TopperPlugin extends PumpkinPlugin {
         return uuid.toString();
     }
 
-    private static String getStringArg(Command.ConsumedArgs args, String name) {
-        Command.Arg arg = args.getValue(name);
-        if (arg instanceof Command.Arg.Simple) {
-            return ((Command.Arg.Simple) arg).value();
-        }
-        if (arg instanceof Command.Arg.Msg) {
-            return ((Command.Arg.Msg) arg).value();
-        }
-        return null;
-    }
-
-    private static int getCountArg(Command.ConsumedArgs args, int defaultValue) {
-        Command.Arg arg = args.getValue("count");
-        if (arg instanceof Command.Arg.Num) {
-            Plugin.Result<Command.Number, Command.NotInBounds> result = ((Command.Arg.Num) arg).value();
-            if (result.tag == Plugin.Result.OK) {
-                Command.Number number = result.getOk();
-                if (number instanceof Command.Number.Int32) {
-                    return ((Command.Number.Int32) number).value();
-                }
-                if (number instanceof Command.Number.Int64) {
-                    return (int) ((Command.Number.Int64) number).value();
-                }
-                if (number instanceof Command.Number.Float64) {
-                    return (int) ((Command.Number.Float64) number).value();
-                }
-                if (number instanceof Command.Number.Float32) {
-                    return (int) ((Command.Number.Float32) number).value();
-                }
-            }
-        }
-        return defaultValue;
+    public PumpkinTopTemplate getTemplate() {
+        return template;
     }
 
     public PumpkinConfig getConfig() {
         return config;
+    }
+
+    public MessageConfig getMessageConfig() {
+        return messageConfig;
     }
 
     public ValueProviderManager getValueProviderManager() {

@@ -88,6 +88,9 @@ public final class HostFiles {
             return false;
         }
         try (Types.Descriptor dir = base) {
+            if (!ensureParentDirectories(dir, fileName)) {
+                return false;
+            }
             Types.PathFlags pathFlags = new Types.PathFlags((byte) 0);
             Types.OpenFlags openFlags = new Types.OpenFlags(
                 (byte) (Types.OpenFlags.CREATE.value | Types.OpenFlags.TRUNCATE.value)
@@ -134,6 +137,26 @@ public final class HostFiles {
             Logging.log(Logging.Level.WARN, "Failed to write " + fileName + ": " + t);
             return false;
         }
+    }
+
+    private static boolean ensureParentDirectories(Types.Descriptor dir, String fileName) {
+        int lastSlash = fileName.lastIndexOf('/');
+        if (lastSlash < 0) {
+            return true;
+        }
+        String current = "";
+        for (String part : fileName.substring(0, lastSlash).split("/")) {
+            if (part.isEmpty()) {
+                continue;
+            }
+            current = current.isEmpty() ? part : current + "/" + part;
+            Plugin.Result<Plugin.Tuple0, Types.ErrorCode> result = dir.createDirectoryAt(current);
+            if (result.tag != Plugin.Result.OK && !(result.getErr() instanceof Types.ErrorCode.Exist)) {
+                Logging.log(Logging.Level.WARN, "Failed to create directory " + current + ": " + result.getErr());
+                return false;
+            }
+        }
+        return true;
     }
 
     private static Types.Descriptor dataDirectory() {

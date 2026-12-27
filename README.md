@@ -63,7 +63,8 @@ On first load the plugin writes `plugins/data/topper/config.json`. Edit it and r
 }
 ```
 
-- Data is stored per holder in `<holder>.json`.
+- Data is stored per holder in `plugins/data/topper/top/<holder>.json`.
+- Messages are stored in `plugins/data/topper/messages.json` (`prefix`, `success`, `number-required`, `illegal-from-to-index`, `top-empty`, `top-holder-not-found`).
 - `task` timings are in ticks (20 ticks = 1 second).
 - `holders.<name>.<option>` configures a holder. `type: statistic` is currently the only value provider.
 - `statistic`: any Pumpkin custom statistic (e.g. `deaths`, `mob_kills`, `player_kills`, `play_time`, `walk_one_cm`).
@@ -72,8 +73,9 @@ On first load the plugin writes `plugins/data/topper/config.json`. Edit it and r
 
 ## Commands
 
-- `/topper` — list configured holders.
-- `/topper <holder> [count]` — show the top entries (count 1..50, default 10).
-- `/topper reload` — reload `config.json` and rebuild holders.
+- `/gettop <holder>` — show the top 10 entries.
+- `/gettop <holder> <to_index>` — show entries from 1 to `<to_index>`.
+- `/gettop <holder> <from_index> <to_index>` — show entries in the index range.
+- `/reloadtop` — reload `config.json` and rebuild holders.
 
-Permission node: `topper:command.topper` (default allow).
+Permissions: `topper:top` and `topper:reload` (default op).
