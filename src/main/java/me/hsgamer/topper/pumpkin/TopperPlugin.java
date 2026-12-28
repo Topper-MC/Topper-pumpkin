@@ -97,8 +97,6 @@ public class TopperPlugin extends PumpkinPlugin {
             WitUtil.closeQuietly(server);
             server = null;
             return err("Failed to load Topper: " + t);
-        } finally {
-            WitUtil.closeQuietly(context);
         }
     }
 
@@ -116,8 +114,6 @@ public class TopperPlugin extends PumpkinPlugin {
             }
         } catch (Throwable t) {
             Logging.log(Logging.Level.WARN, "Failed to unload Topper: " + t);
-        } finally {
-            WitUtil.closeQuietly(context);
         }
         return ok();
     }
@@ -128,8 +124,6 @@ public class TopperPlugin extends PumpkinPlugin {
             taskManager.handleTask(handlerId);
         } catch (Throwable t) {
             Logging.log(Logging.Level.WARN, "Task failed: " + t);
-        } finally {
-            WitUtil.closeQuietly(server);
         }
     }
 
@@ -140,13 +134,7 @@ public class TopperPlugin extends PumpkinPlugin {
         Server.Server_ server,
         Command.ConsumedArgs args
     ) {
-        try {
-            return super.handleCommand(commandId, sender, server, args);
-        } finally {
-            WitUtil.closeQuietly(args);
-            WitUtil.closeQuietly(server);
-            WitUtil.closeQuietly(sender);
-        }
+        return super.handleCommand(commandId, sender, server, args);
     }
 
     @Override
@@ -156,12 +144,7 @@ public class TopperPlugin extends PumpkinPlugin {
         Server.Server_ server,
         Command.SuggestionRequest request
     ) {
-        try {
-            return super.handleCommandSuggestion(handlerId, sender, server, request);
-        } finally {
-            WitUtil.closeQuietly(server);
-            WitUtil.closeQuietly(sender);
-        }
+        return super.handleCommandSuggestion(handlerId, sender, server, request);
     }
 
     @Override
@@ -172,8 +155,6 @@ public class TopperPlugin extends PumpkinPlugin {
             }
         } catch (Throwable t) {
             Logging.log(Logging.Level.WARN, "Failed to handle event " + eventId + ": " + t);
-        } finally {
-            WitUtil.closeQuietly(server);
         }
     }
 

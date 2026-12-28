@@ -31,7 +31,7 @@ pumpkin {
 
 val wasmtimeWasiVersion = "51.0.2"
 val witBindgenJavaRepo = "HSGamer/wit-bindgen-java"
-val witBindgenJavaRef = "e9aba94a6cc9eaada9d7bb1e7301a498803a05e5"
+val witBindgenJavaRef = "1bd013e895bcfbd70b4ce69db8193601414170bc"
 val witBindgenJavaSuffix =
     if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) ".exe" else ""
 val witBindgenJavaBuildDir = layout.buildDirectory.dir("tools/wit-bindgen-java-fork")
