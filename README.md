@@ -10,7 +10,7 @@ This is not a maintained leaderboard plugin. Value providers are currently limit
 
 ## Build
 
-Prerequisites: JDK 17+ and Gradle.
+Prerequisites: JDK 17+, Gradle, and a Rust toolchain (`cargo`). The build downloads and compiles the pinned [`wit-bindgen-java` fork](https://github.com/HSGamer/wit-bindgen-java) from source.
 
 ```sh
 gradle build

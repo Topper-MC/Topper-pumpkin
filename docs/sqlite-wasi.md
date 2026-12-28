@@ -33,9 +33,12 @@ Reasons:
 - `thread_local!` state was lost per async call and produced `unknown db handle: 1`; a single static manager fixes it.
 - The SQLite VFS resolves paths against the preopen guest path. Pumpkin preopens the plugin data folder as `"data"`, so the component must open `data/top/<name>.db`; passing `top/...` fails with `unable to open database file`.
 
-### 2. Java bindings workaround
+### 2. Java bindings fixes
 
-`wit-bindgen-java` 0.1.2 emits `SqliteValue.null()`, which is invalid Java (`null` is a keyword). The build renamed that generated method to `none()` after binding generation.
+Stock `wit-bindgen-java` 0.1.2 had two issues that affect this experiment, both fixed in the fork:
+
+- It emitted `SqliteValue.null()`, which is invalid Java (`null` is a literal keyword). The build used to rename that generated method to `none()` after binding generation. The fork now escapes Java literal/restricted keywords (`null` becomes `null_()`), so no post-processing is needed; use `SqliteValue.null_()` in Java code.
+- Generated async import wrappers allocated per-call return areas with `Memory.malloc` but never freed them, leaking 16–48 bytes per SQLite call. The fork now frees those return areas before returning from both the blocking and `...Async` wrappers.
 
 ### 3. Build composition
 
@@ -73,6 +76,6 @@ A `PumpkinSqliteDataStorage` implemented `DataStorage<UUID, Double>` on top of t
 
 1. Build a `wasm32-wasip3` SQLite component exporting the async `wasm:sqlite-wasi/sqlite` interface with the global manager change.
 2. Add the WIT file under the build's WIT `deps/` directory and import it in `plugin.wit`.
-3. Add a `wasm-tools` download task and compose the components in `build.gradle.kts`; patch the generated `Sqlite.java` `null()` method name.
+3. Add a `wasm-tools` download task and compose the components in `build.gradle.kts`; use the forked `wit-bindgen-java` so `SqliteValue.null_()` is generated and async import return areas are freed (with stock 0.1.2, patch `null()` to `none()` after generation and accept the per-call return-area leak).
 4. Restore `storage-type` (`json` / `sqlite`) in `config.json` plus `database.json` (`{"database": "topper"}`).
 5. Restore `PumpkinSqliteDataStorage` with the table-per-holder schema described above and select it from `PumpkinStorageSupplierTemplate`.

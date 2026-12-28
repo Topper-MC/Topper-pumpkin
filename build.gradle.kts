@@ -7,11 +7,12 @@ plugins {
 }
 
 repositories {
+    mavenLocal()
     mavenCentral()
 }
 
 dependencies {
-    implementation(platform("me.hsgamer:topper-bom:4.25.0"))
+    implementation(platform("me.hsgamer:topper-bom:4.25.2"))
     implementation("me.hsgamer:topper-template-top-player-number")
     implementation("me.hsgamer:topper-agent-storage")
     implementation("me.hsgamer:topper-storage-flat-converter")
@@ -29,7 +30,12 @@ pumpkin {
 }
 
 val wasmtimeWasiVersion = "51.0.2"
-val wbj = file("build/tools/wit-bindgen-java/0.1.2/bin/wit-bindgen-java")
+val witBindgenJavaRepo = "HSGamer/wit-bindgen-java"
+val witBindgenJavaRef = "e9aba94a6cc9eaada9d7bb1e7301a498803a05e5"
+val witBindgenJavaSuffix =
+    if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) ".exe" else ""
+val witBindgenJavaBuildDir = layout.buildDirectory.dir("tools/wit-bindgen-java-fork")
+val wbj = witBindgenJavaBuildDir.get().file("bin/wit-bindgen-java$witBindgenJavaSuffix").asFile
 val sdkWitDir = layout.buildDirectory.dir("generated/pumpkin-wit/v0.2")
 val witAugDir = layout.buildDirectory.dir("wasi-wit")
 val wasiBindingsDir = layout.buildDirectory.dir("generated/wasi-java")
@@ -68,10 +74,56 @@ val prepareWasiWit = tasks.register("prepareWasiWit") {
     }
 }
 
+val buildWitBindgenJava = tasks.register("buildWitBindgenJava") {
+    group = "build setup"
+    description = "Downloads and builds the pinned forked wit-bindgen-java executable."
+    inputs.property("repo", witBindgenJavaRepo)
+    inputs.property("ref", witBindgenJavaRef)
+    outputs.file(wbj)
+    doLast {
+        val rootDir = witBindgenJavaBuildDir.get().asFile
+        val sourceDir = File(rootDir, "source")
+        val targetDir = File(rootDir, "target")
+        val archive = File(rootDir, "source.tar.gz")
+        rootDir.mkdirs()
+        project.delete(sourceDir, targetDir, archive)
+
+        val url = URI("https://github.com/$witBindgenJavaRepo/archive/$witBindgenJavaRef.tar.gz").toURL()
+        url.openStream().use { input -> archive.outputStream().use { output -> input.copyTo(output) } }
+        project.copy {
+            from(project.tarTree(project.resources.gzip(archive)))
+            into(sourceDir)
+        }
+
+        val crateDir = sourceDir.walkTopDown()
+            .firstOrNull { it.isFile && it.name == "Cargo.toml" }
+            ?.parentFile
+            ?: error("Downloaded wit-bindgen-java archive did not contain Cargo.toml")
+        val cargo = ProcessBuilder(
+            "cargo",
+            "build",
+            "--release",
+            "--manifest-path",
+            File(crateDir, "Cargo.toml").absolutePath,
+        )
+            .directory(crateDir)
+            .inheritIO()
+            .apply { environment()["CARGO_TARGET_DIR"] = targetDir.absolutePath }
+            .start()
+        check(cargo.waitFor() == 0) { "Failed to build forked wit-bindgen-java from source" }
+
+        val built = File(targetDir, "release/wit-bindgen-java$witBindgenJavaSuffix")
+        check(built.isFile) { "Cargo did not produce ${built.absolutePath}" }
+        wbj.parentFile.mkdirs()
+        built.copyTo(wbj, overwrite = true)
+        wbj.setExecutable(true)
+    }
+}
+
 val generateWasiBindings = tasks.register<Exec>("generateWasiBindings") {
     group = "build setup"
     description = "Generates Java bindings for the pumpkin world plus wasi:filesystem."
-    dependsOn(prepareWasiWit, "installWitBindgenJava")
+    dependsOn(prepareWasiWit, buildWitBindgenJava)
     inputs.dir(witAugDir)
     outputs.dir(wasiBindingsDir)
     executable(wbj.absolutePath)
@@ -101,7 +153,7 @@ tasks.named<JavaCompile>("compileJava") {
 val assemblePluginWasi = tasks.register<Exec>("assemblePluginWasi") {
     group = "build"
     description = "Componentizes the TeaVM output using the WIT world with wasi:filesystem imports."
-    dependsOn("compileTeaVmWasm", "installWitBindgenJava")
+    dependsOn("compileTeaVmWasm", buildWitBindgenJava)
     inputs.file("build/intermediates/pumpkin-wasm/classes.wasm")
     inputs.dir(witAugDir)
     outputs.file("build/topper-pumpkin.wasm")
@@ -121,6 +173,9 @@ tasks.named("assemble") {
 
 afterEvaluate {
     tasks.named("assemblePlugin") {
+        enabled = false
+    }
+    tasks.named("installWitBindgenJava") {
         enabled = false
     }
 }

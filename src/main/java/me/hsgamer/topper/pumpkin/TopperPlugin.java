@@ -116,6 +116,8 @@ public class TopperPlugin extends PumpkinPlugin {
             }
         } catch (Throwable t) {
             Logging.log(Logging.Level.WARN, "Failed to unload Topper: " + t);
+        } finally {
+            WitUtil.closeQuietly(context);
         }
         return ok();
     }
@@ -126,6 +128,8 @@ public class TopperPlugin extends PumpkinPlugin {
             taskManager.handleTask(handlerId);
         } catch (Throwable t) {
             Logging.log(Logging.Level.WARN, "Task failed: " + t);
+        } finally {
+            WitUtil.closeQuietly(server);
         }
     }
 
@@ -169,9 +173,6 @@ public class TopperPlugin extends PumpkinPlugin {
         } catch (Throwable t) {
             Logging.log(Logging.Level.WARN, "Failed to handle event " + eventId + ": " + t);
         } finally {
-            // workaround: wit-bindgen-java does not drop borrowed export resources;
-            // the resulting dangling borrow makes Wasmtime trap on task.return.
-            WitUtil.releaseBorrowedEvent(event);
             WitUtil.closeQuietly(server);
         }
     }

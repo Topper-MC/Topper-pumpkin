@@ -13,6 +13,8 @@ public final class MessageUtil {
     }
 
     public static void sendMessage(Command.CommandSender sender, MessageConfig messageConfig, String legacyBody) {
-        sender.sendMessage(color(messageConfig.getPrefix() + legacyBody));
+        try (Text.TextComponent component = color(messageConfig.getPrefix() + legacyBody)) {
+            sender.sendMessage(component);
+        }
     }
 }
