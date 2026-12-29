@@ -1,9 +1,7 @@
 package me.hsgamer.topper.pumpkin;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -14,6 +12,7 @@ import me.hsgamer.topper.pumpkin.config.PumpkinConfig;
 import me.hsgamer.topper.pumpkin.listener.PlayerJoinListener;
 import me.hsgamer.topper.pumpkin.manager.HookManager;
 import me.hsgamer.topper.pumpkin.manager.IpcManager;
+import me.hsgamer.topper.pumpkin.manager.NameManager;
 import me.hsgamer.topper.pumpkin.manager.QueryManager;
 import me.hsgamer.topper.pumpkin.manager.TaskManager;
 import me.hsgamer.topper.pumpkin.manager.ValueProviderManager;
@@ -35,7 +34,7 @@ import wit.imports.pumpkin.plugin.Server;
 import wit.worlds.Plugin;
 
 public class TopperPlugin extends PumpkinPlugin {
-    private final Map<UUID, String> playerNames = new HashMap<>();
+    private final NameManager nameManager = new NameManager(this);
     private final ValueProviderManager valueProviderManager = new ValueProviderManager();
     private final TaskManager taskManager = new TaskManager();
     private final QueryManager queryManager = new QueryManager(this);
@@ -79,6 +78,7 @@ public class TopperPlugin extends PumpkinPlugin {
             server = context.getServer();
             config = PumpkinConfig.loadOrCreate();
             messageConfig = MessageConfig.loadOrCreate();
+            nameManager.load();
 
             String permissionError = PermissionUtil.registerPermission(context, Permissions.TOP, "Allows using /gettop", Permission.PermissionLevel.TWO);
             if (permissionError == null) {
@@ -117,6 +117,7 @@ public class TopperPlugin extends PumpkinPlugin {
                 template.disable();
                 template = null;
             }
+            nameManager.disable();
             taskManager.shutdown();
             if (server != null) {
                 server.close();
@@ -193,7 +194,7 @@ public class TopperPlugin extends PumpkinPlugin {
     }
 
     public void onPlayerJoin(UUID uuid, String name) {
-        playerNames.put(uuid, name);
+        nameManager.put(uuid, name);
         if (template != null) {
             template.getTopManager().create(uuid);
         }
@@ -222,7 +223,7 @@ public class TopperPlugin extends PumpkinPlugin {
             for (Player.Player_ player : players) {
                 try (player) {
                     UUID uuid = UuidUtil.toJavaUuid(player.getId());
-                    playerNames.put(uuid, player.getName());
+                    nameManager.put(uuid, player.getName());
                     template.getTopManager().create(uuid);
                 } catch (Throwable t) {
                     Logging.log(Logging.Level.WARN, "Failed to create entries for an online player: " + t);
@@ -237,10 +238,9 @@ public class TopperPlugin extends PumpkinPlugin {
         if (name == null) {
             return null;
         }
-        for (Map.Entry<UUID, String> entry : playerNames.entrySet()) {
-            if (name.equalsIgnoreCase(entry.getValue())) {
-                return entry.getKey();
-            }
+        UUID cached = nameManager.getUuid(name);
+        if (cached != null) {
+            return cached;
         }
         if (server == null) {
             return null;
@@ -249,7 +249,9 @@ public class TopperPlugin extends PumpkinPlugin {
             Optional<Player.Player_> optional = server.getPlayerByName(name);
             if (optional.isPresent()) {
                 try (Player.Player_ player = optional.get()) {
-                    return UuidUtil.toJavaUuid(player.getId());
+                    UUID uuid = UuidUtil.toJavaUuid(player.getId());
+                    nameManager.put(uuid, player.getName());
+                    return uuid;
                 }
             }
         } catch (Throwable t) {
@@ -259,7 +261,7 @@ public class TopperPlugin extends PumpkinPlugin {
     }
 
     public String getPlayerName(UUID uuid) {
-        String cached = playerNames.get(uuid);
+        String cached = nameManager.getName(uuid);
         if (cached != null) {
             return cached;
         }
@@ -269,7 +271,7 @@ public class TopperPlugin extends PumpkinPlugin {
                 if (optional.isPresent()) {
                     try (Player.Player_ player = optional.get()) {
                         String name = player.getName();
-                        playerNames.put(uuid, name);
+                        nameManager.put(uuid, name);
                         return name;
                     }
                 }

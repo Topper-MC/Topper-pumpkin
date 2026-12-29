@@ -64,6 +64,7 @@ On first load the plugin writes `plugins/data/topper/config.json`. Edit it and r
 ```
 
 - Data is stored per holder in `plugins/data/topper/top/<holder>.json`.
+- Player names are stored in `plugins/data/topper/names.json`.
 - Messages are stored in `plugins/data/topper/messages.json` (`prefix`, `success`, `number-required`, `illegal-from-to-index`, `top-empty`, `top-holder-not-found`).
 - `task` timings are in ticks (20 ticks = 1 second).
 - `holders.<name>.<option>` configures a holder. `type` can be `statistic` (default) or `placeholder`.
