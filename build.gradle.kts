@@ -17,6 +17,7 @@ dependencies {
     implementation("me.hsgamer:topper-agent-storage")
     implementation("me.hsgamer:topper-storage-flat-converter")
     implementation("me.hsgamer:topper-template-snapshot-display-line")
+    implementation("me.hsgamer:topper-query-forward")
     implementation("com.grack:nanojson:1.10")
 }
 

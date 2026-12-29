@@ -1,4 +1,4 @@
-package me.hsgamer.topper.pumpkin.provider;
+package me.hsgamer.topper.pumpkin.hook.pumpkinpie;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
@@ -16,8 +16,6 @@ import wit.imports.pumpkin.plugin.Logging;
 import wit.worlds.Plugin;
 
 public class PlaceholderValueProvider implements ValueProvider<UUID, Double> {
-    private static final String PROVIDER = "PumpkinPIE";
-
     private final String placeholder;
     private final Function<UUID, String> viewerNameSupplier;
 
@@ -72,15 +70,17 @@ public class PlaceholderValueProvider implements ValueProvider<UUID, Double> {
     }
 
     private static byte[] send(byte[] request) {
-        Plugin.Result<Plugin.Result<byte[], String>, Plugin.Tuple0> result = Ipc.sendIpcMessage(PROVIDER, request);
-        if (result.tag != Plugin.Result.OK) {
-            throw new IllegalStateException("PumpkinPIE is not reachable");
+        try (Plugin.Result<Plugin.Result<byte[], String>, Plugin.Tuple0> result = Ipc.sendIpcMessage(PumpkinPieExpansion.PROVIDER, request)) {
+            if (result.tag != Plugin.Result.OK) {
+                throw new IllegalStateException("PumpkinPIE is not reachable");
+            }
+            try (Plugin.Result<byte[], String> inner = result.getOk()) {
+                if (inner.tag != Plugin.Result.OK) {
+                    throw new IllegalStateException("PumpkinPIE refused the request: " + inner.getErr());
+                }
+                return inner.getOk();
+            }
         }
-        Plugin.Result<byte[], String> inner = result.getOk();
-        if (inner.tag != Plugin.Result.OK) {
-            throw new IllegalStateException("PumpkinPIE refused the request: " + inner.getErr());
-        }
-        return inner.getOk();
     }
 
     private static String normalizePlaceholder(String placeholder) {

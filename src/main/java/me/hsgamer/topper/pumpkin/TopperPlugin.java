@@ -12,9 +12,11 @@ import me.hsgamer.topper.pumpkin.command.ReloadCommand;
 import me.hsgamer.topper.pumpkin.config.MessageConfig;
 import me.hsgamer.topper.pumpkin.config.PumpkinConfig;
 import me.hsgamer.topper.pumpkin.listener.PlayerJoinListener;
+import me.hsgamer.topper.pumpkin.manager.HookManager;
+import me.hsgamer.topper.pumpkin.manager.IpcManager;
+import me.hsgamer.topper.pumpkin.manager.QueryManager;
 import me.hsgamer.topper.pumpkin.manager.TaskManager;
 import me.hsgamer.topper.pumpkin.manager.ValueProviderManager;
-import me.hsgamer.topper.pumpkin.provider.PlaceholderValueProvider;
 import me.hsgamer.topper.pumpkin.provider.StatisticValueProvider;
 import me.hsgamer.topper.pumpkin.template.PumpkinStorageSupplierTemplate;
 import me.hsgamer.topper.pumpkin.template.PumpkinTopTemplate;
@@ -36,6 +38,9 @@ public class TopperPlugin extends PumpkinPlugin {
     private final Map<UUID, String> playerNames = new HashMap<>();
     private final ValueProviderManager valueProviderManager = new ValueProviderManager();
     private final TaskManager taskManager = new TaskManager();
+    private final QueryManager queryManager = new QueryManager(this);
+    private final IpcManager ipcManager = new IpcManager();
+    private final HookManager hookManager = new HookManager(this);
     private final PumpkinStorageSupplierTemplate storageSupplierTemplate = new PumpkinStorageSupplierTemplate();
     private final GetTopListCommand getTopListCommand = new GetTopListCommand(this);
     private final ReloadCommand reloadCommand = new ReloadCommand(this);
@@ -54,8 +59,6 @@ public class TopperPlugin extends PumpkinPlugin {
             }
             return StatisticValueProvider.fromRaw(this::getServer, statisticValue);
         }, "statistic", "stat");
-        valueProviderManager.register(settings -> PlaceholderValueProvider.fromRaw(this::getPlayerName, settings),
-            "pumpkinpie", "placeholder", "pie", "placeholderapi", "papi");
     }
 
     @Override
@@ -65,7 +68,7 @@ public class TopperPlugin extends PumpkinPlugin {
             "0.1.0",
             new ArrayList<>(List.of("HSGamer")),
             "Topper leaderboards for Pumpkin",
-            new ArrayList<>(),
+            hookManager.getDependencies(),
             new ArrayList<>(List.of("fs.read.data", "fs.write.data"))
         );
     }
@@ -94,6 +97,8 @@ public class TopperPlugin extends PumpkinPlugin {
             template = new PumpkinTopTemplate(this);
             template.enable();
             createEntriesForOnlinePlayers();
+            hookManager.load();
+            queryManager.enable();
             return ok();
         } catch (Throwable t) {
             Logging.log(Logging.Level.ERROR, "Failed to load Topper: " + t);
@@ -106,6 +111,8 @@ public class TopperPlugin extends PumpkinPlugin {
     @Override
     public Plugin.Result<Plugin.Tuple0, String> onUnload(Context.Context_ context) {
         try {
+            hookManager.disable();
+            queryManager.disable();
             if (template != null) {
                 template.disable();
                 template = null;
@@ -148,6 +155,15 @@ public class TopperPlugin extends PumpkinPlugin {
         Command.SuggestionRequest request
     ) {
         return super.handleCommandSuggestion(handlerId, sender, server, request);
+    }
+
+    @Override
+    public Plugin.Result<byte[], String> handleIpcMessage(String sender, byte[] message) {
+        try {
+            return Plugin.Result.ok(ipcManager.handle(sender, message));
+        } catch (Throwable t) {
+            return Plugin.Result.err("Failed to handle IPC message: " + t);
+        }
     }
 
     @Override
@@ -204,19 +220,42 @@ public class TopperPlugin extends PumpkinPlugin {
         try {
             ArrayList<Player.Player_> players = server.getAllPlayers();
             for (Player.Player_ player : players) {
-                try {
+                try (player) {
                     UUID uuid = UuidUtil.toJavaUuid(player.getId());
                     playerNames.put(uuid, player.getName());
                     template.getTopManager().create(uuid);
                 } catch (Throwable t) {
                     Logging.log(Logging.Level.WARN, "Failed to create entries for an online player: " + t);
-                } finally {
-                    player.close();
                 }
             }
         } catch (Throwable t) {
             Logging.log(Logging.Level.WARN, "Failed to list online players: " + t);
         }
+    }
+
+    public UUID getPlayerUuid(String name) {
+        if (name == null) {
+            return null;
+        }
+        for (Map.Entry<UUID, String> entry : playerNames.entrySet()) {
+            if (name.equalsIgnoreCase(entry.getValue())) {
+                return entry.getKey();
+            }
+        }
+        if (server == null) {
+            return null;
+        }
+        try {
+            Optional<Player.Player_> optional = server.getPlayerByName(name);
+            if (optional.isPresent()) {
+                try (Player.Player_ player = optional.get()) {
+                    return UuidUtil.toJavaUuid(player.getId());
+                }
+            }
+        } catch (Throwable t) {
+            Logging.log(Logging.Level.WARN, "Failed to resolve UUID for " + name + ": " + t);
+        }
+        return null;
     }
 
     public String getPlayerName(UUID uuid) {
@@ -255,6 +294,14 @@ public class TopperPlugin extends PumpkinPlugin {
 
     public ValueProviderManager getValueProviderManager() {
         return valueProviderManager;
+    }
+
+    public IpcManager getIpcManager() {
+        return ipcManager;
+    }
+
+    public QueryManager getQueryManager() {
+        return queryManager;
     }
 
     public TaskManager getTaskManager() {

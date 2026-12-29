@@ -72,6 +72,15 @@ On first load the plugin writes `plugins/data/topper/config.json`. Edit it and r
 - Other holder options: `default-value`, `default-value-display`, `null-name`, `null-uuid`, `null-value`, `show-errors`, `reset-on-error`, `reverse`.
 - `line`: display line template with `{index}`, `{key}`, `{name}`, `{value}` and `{value_<formatQuery>}`. Supports `&` legacy color codes. Default: `&7[&b{index}&7] &b{name} &7- &b{value}`.
 
+## Placeholders
+
+With [PumpkinPIE](https://github.com/Rennex07/PumpkinPIE) installed, Topper registers the `topper` namespace and answers queries as `%topper_<holder>:<query>%`, with `:` replacing `;` from the normal query format:
+
+- `%topper_<holder>:value%`, `%topper_<holder>:value_raw%`, `%topper_<holder>:name%`, `%topper_<holder>:key%` — the player in the placeholder viewer
+- `%topper_<holder>:top_value:<position>%`, `%topper_<holder>:top_value_raw:<position>%`, `%topper_<holder>:top_name:<position>%`, `%topper_<holder>:top_key:<position>%` — the entry at the position
+- `%topper_<holder>:top_value:<position>:<format>%` — formatted top value
+- `%topper_<holder>:top_rank%`, `%topper_<holder>:top_size%`
+
 ## Commands
 
 - `/gettop <holder>` — show the top 10 entries.
