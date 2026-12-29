@@ -14,6 +14,7 @@ import me.hsgamer.topper.pumpkin.config.PumpkinConfig;
 import me.hsgamer.topper.pumpkin.listener.PlayerJoinListener;
 import me.hsgamer.topper.pumpkin.manager.TaskManager;
 import me.hsgamer.topper.pumpkin.manager.ValueProviderManager;
+import me.hsgamer.topper.pumpkin.provider.PlaceholderValueProvider;
 import me.hsgamer.topper.pumpkin.provider.StatisticValueProvider;
 import me.hsgamer.topper.pumpkin.template.PumpkinStorageSupplierTemplate;
 import me.hsgamer.topper.pumpkin.template.PumpkinTopTemplate;
@@ -53,6 +54,8 @@ public class TopperPlugin extends PumpkinPlugin {
             }
             return StatisticValueProvider.fromRaw(this::getServer, statisticValue);
         }, "statistic", "stat");
+        valueProviderManager.register(settings -> PlaceholderValueProvider.fromRaw(this::getPlayerName, settings),
+            "pumpkinpie", "placeholder", "pie", "placeholderapi", "papi");
     }
 
     @Override

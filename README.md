@@ -66,8 +66,9 @@ On first load the plugin writes `plugins/data/topper/config.json`. Edit it and r
 - Data is stored per holder in `plugins/data/topper/top/<holder>.json`.
 - Messages are stored in `plugins/data/topper/messages.json` (`prefix`, `success`, `number-required`, `illegal-from-to-index`, `top-empty`, `top-holder-not-found`).
 - `task` timings are in ticks (20 ticks = 1 second).
-- `holders.<name>.<option>` configures a holder. `type: statistic` is currently the only value provider.
+- `holders.<name>.<option>` configures a holder. `type` can be `statistic` (default) or `placeholder`.
 - `statistic`: any Pumpkin custom statistic (e.g. `deaths`, `mob_kills`, `player_kills`, `play_time`, `walk_one_cm`).
+- `placeholder`: a [PumpkinPIE](https://github.com/Rennex07/PumpkinPIE) placeholder (e.g. `%player_ping%`, with or without `%`), resolved for the holder's player.
 - Other holder options: `default-value`, `default-value-display`, `null-name`, `null-uuid`, `null-value`, `show-errors`, `reset-on-error`, `reverse`.
 - `line`: display line template with `{index}`, `{key}`, `{name}`, `{value}` and `{value_<formatQuery>}`. Supports `&` legacy color codes. Default: `&7[&b{index}&7] &b{name} &7- &b{value}`.
 
